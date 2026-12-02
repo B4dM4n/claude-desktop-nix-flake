@@ -10,6 +10,7 @@
   alsa-lib,
   at-spi2-core,
   cairo,
+  claude-code ? null,
   cups,
   dbus,
   expat,
@@ -192,6 +193,22 @@ stdenv.mkDerivation (finalAttrs: {
       s{return ([A-Za-z0-9_\$]+)\.replace\("OVMF_CODE","OVMF_VARS"\)\.replace\("AAVMF_CODE","AAVMF_VARS"\)}{return $1.replace("OVMF_CODE","OVMF_VARS").replace("AAVMF_CODE","AAVMF_VARS").replace("edk2-aarch64-code.fd","edk2-arm-vars.fd")} or die "failed to patch firmware vars path\n";
     ' "$vmChunk"
 
+    claudeCodeManagerChunk="$(grep -l -F 'getLocalBinaryPath' "$asarRoot"/.vite/build/*.js || true)"
+    if [[ ! -f "$claudeCodeManagerChunk" ]]; then
+      echo "Could not identify Claude Desktop Claude Code manager chunk" >&2
+      exit 1
+    fi
+
+    # Let CLAUDE_CODE_LOCAL_BINARY point local sessions at an existing Claude
+    # Code binary. The cowork VM is a different Linux guest and keeps using the
+    # binary downloaded by Claude Desktop, so its code paths ignore the override.
+    perl -0pi -e '
+      s#(async\s+getLocalBinaryPath\s*\(\s*\)\s*\{[^{}]*?),\s*this\.localBinaryPath\s*\}#$1,this.localBinaryPath||process.env.CLAUDE_CODE_LOCAL_BINARY||null}# or die "failed to patch Claude Code local binary override\n";
+      for my $m (qw(prepareForVM isVMBinaryOnDisk prefetchForVM)) {
+        s#(async\s+\Q$m\E\s*\([^)]*\)\s*\{(?:(?!async\s).){0,1000}?)await\s+this\.getLocalBinaryPath\(\s*\)#$1(await this.localBinaryInitPromise,this.localBinaryPath)# or die "failed to keep the cowork VM ($m) on the downloaded Claude Code binary\n";
+      }
+    ' "$claudeCodeManagerChunk"
+
     rm "$out/lib/claude-desktop/resources/app.asar"
     asar pack --unpack "*.node" "$asarRoot" "$out/lib/claude-desktop/resources/app.asar"
 
@@ -204,6 +221,9 @@ stdenv.mkDerivation (finalAttrs: {
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
       --set-default ELECTRON_OZONE_PLATFORM_HINT auto
     )
+  ''
+  + lib.optionalString (claude-code != null) ''
+    gappsWrapperArgs+=(--set-default CLAUDE_CODE_LOCAL_BINARY ${lib.getExe claude-code})
   '';
 
   postFixup = ''

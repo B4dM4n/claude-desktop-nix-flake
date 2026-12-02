@@ -74,6 +74,8 @@ The derivation extracts the official `.deb`, patches native libraries for Nix, i
 
 Claude Desktop is proprietary software. The Nix expressions in this repository are separate, but the packaged application itself is marked `unfree`.
 
+Local Claude Code sessions run the `claude-code` package from nixpkgs instead of a binary Claude Desktop downloads at runtime. Set `CLAUDE_CODE_LOCAL_BINARY` to use another binary, or override the package with `claude-code = null` to keep the downloaded one. The cowork VM always uses the downloaded binary.
+
 If Chromium sandbox startup fails on a non-NixOS host with stricter user namespace policy, launch with:
 
 ```sh
