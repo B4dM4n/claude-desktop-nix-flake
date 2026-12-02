@@ -76,6 +76,8 @@ Claude Desktop is proprietary software. The Nix expressions in this repository a
 
 Local Claude Code sessions run the `claude-code` package from nixpkgs instead of a binary Claude Desktop downloads at runtime. Set `CLAUDE_CODE_LOCAL_BINARY` to use another binary, or override the package with `claude-code = null` to keep the downloaded one. The cowork VM always uses the downloaded binary.
 
+Electron only uses a keyring on desktops it recognises (GNOME, KDE, Cinnamon, XFCE, COSMIC, ...) and otherwise stores secrets as plain text, so the login is not persisted. On all other desktops (sway, Hyprland, niri, LXQt, ...) the launcher passes `--password-store=gnome-libsecret`, which needs a Secret Service provider such as gnome-keyring.
+
 If Chromium sandbox startup fails on a non-NixOS host with stricter user namespace policy, launch with:
 
 ```sh

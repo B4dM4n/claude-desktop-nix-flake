@@ -133,6 +133,38 @@ let
     trash-cli
     xdg-utils
   ];
+
+  # Electron only uses a keyring on desktops Chromium recognises and falls back
+  # to basic_text everywhere else (sway, Hyprland, niri, LXQt, ...). There
+  # safeStorage is unavailable and the OAuth tokens are not persisted, forcing a
+  # new login after every restart. Request libsecret only in that case, so
+  # recognised desktops keep their automatic choice (libsecret or KWallet).
+  #
+  # This mirrors base::nix::GetDesktopEnvironment() and os_crypt's
+  # SelectBackend() (Electron's revert_oscrypt_remove_sync_backend.patch) as of
+  # Electron 45 (Chromium 156). Recheck both and update the lists below when the
+  # Electron major version in lib/claude-desktop/version changes.
+  passwordStoreHook = ''
+    claudeDesktopKeyringDetected() {
+      local value values
+      IFS=: read -ra values <<<"''${XDG_CURRENT_DESKTOP-}"
+      for value in "''${values[@]}"; do
+        case "''${value//[[:space:]]/}" in
+          LXQt) return 1 ;;
+          Unity | Deepin | GNOME | X-Cinnamon | KDE | Pantheon | XFCE | UKUI | COSMIC) return 0 ;;
+        esac
+      done
+      case "''${DESKTOP_SESSION-}" in
+        deepin | gnome | mate | kde4 | kde-plasma | *xfce* | xubuntu | ukui) return 0 ;;
+        kde) [[ -v KDE_SESSION_VERSION ]]; return ;;
+      esac
+      [[ -v GNOME_DESKTOP_SESSION_ID ]] && return 0
+      [[ -v KDE_FULL_SESSION && -v KDE_SESSION_VERSION ]]
+    }
+    if ! claudeDesktopKeyringDetected; then
+      set -- --password-store=gnome-libsecret "$@"
+    fi
+  '';
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "claude-desktop";
@@ -220,14 +252,16 @@ stdenv.mkDerivation (finalAttrs: {
       --prefix PATH : ${lib.makeBinPath runtimeBins}
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
       --set-default ELECTRON_OZONE_PLATFORM_HINT auto
+      --run ${lib.escapeShellArg passwordStoreHook}
     )
   ''
   + lib.optionalString (claude-code != null) ''
     gappsWrapperArgs+=(--set-default CLAUDE_CODE_LOCAL_BINARY ${lib.getExe claude-code})
   '';
 
+  # A shell wrapper is required for the --run desktop detection.
   postFixup = ''
-    makeWrapper "$out/lib/claude-desktop/claude-desktop" "$out/bin/claude-desktop" \
+    makeShellWrapper "$out/lib/claude-desktop/claude-desktop" "$out/bin/claude-desktop" \
       "''${gappsWrapperArgs[@]}"
   '';
 
