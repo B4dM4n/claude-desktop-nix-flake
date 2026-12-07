@@ -62,3 +62,20 @@ jobs:
           git add pkgs/claude-desktop/default.nix
           git commit -m "Update Claude Desktop to ${{ steps.changes.outputs.version }}"
           git push
+
+      - name: Create release
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.changes.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+
+          gh release create "$tag" \
+            --target "$(git rev-parse HEAD)" \
+            --title "Claude Desktop $VERSION" \
+            --notes "Update Claude Desktop to $VERSION."
